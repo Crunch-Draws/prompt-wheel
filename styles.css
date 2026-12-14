@@ -152,3 +152,5 @@ a:hover { text-decoration: underline; }
 
 .fab { position: fixed; right: 1rem; bottom: 1rem; z-index: 30; display: inline-flex; align-items: center; cursor: pointer; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); padding: .75rem 1rem; font-size: .875rem; font-weight: 500; box-shadow: 0 10px 15px -3px #0008; }
 .fab:hover { background: color-mix(in oklab, var(--primary) 85%, transparent); }
+
+#shot:empty, #outfit:empty, #companions:empty { display: none; }

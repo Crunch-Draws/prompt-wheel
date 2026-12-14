@@ -3,13 +3,19 @@
   const DATA = window.WHEEL_DATA;
   const CATS = DATA.categories;
   const EXCLUSIVE = DATA.exclusiveChallenges;
-  const CREATURE_FR = new Set(DATA.creatureFranchises);
-  const POSE_SET = new Map();
+  const BODY = new Map(); // "franchise/character" -> human | biped | quad | sea
   const FR_BY_ID = new Map();
   for (const c of CATS) for (const f of c.franchises) {
     FR_BY_ID.set(f.id, f);
-    for (const ch of f.characters) if (ch.poseSet) POSE_SET.set(ch.id, ch.poseSet);
+    for (const ch of f.characters) BODY.set(f.id + '/' + ch.id, ch.body || 'human');
   }
+  // which Pinterest board each creature body type uses
+  const CREATURE_BOARDS = {
+    biped: { list: DATA.bipedPoses, label: 'Bipedal creature pose', board: 'Bipedal creature poses', url: 'https://au.pinterest.com/Crunchbite101/bipedal-creature-poses/' },
+    quad: { list: DATA.creaturePoses, label: 'Creature pose', board: 'Creature pose ideas', url: 'https://au.pinterest.com/Crunchbite101/creature-pose-ideas/' },
+    sea: { list: DATA.seaPoses, label: 'Fishy pose', board: 'Fishy pose ideas', url: 'https://au.pinterest.com/Crunchbite101/fishy-pose-ideas/' },
+  };
+  const OUTFITS_URL = 'https://au.pinterest.com/Crunchbite101/outfits/';
   const NEED_POOL = {
     franchise: 'Spin a character before adding one from their franchise.',
     human: 'Turn on a human franchise to roll a person.',
@@ -66,10 +72,8 @@
     }
     return out;
   }
-  function isCreature(frId, chId) {
-    const ps = chId ? POSE_SET.get(chId) : undefined;
-    return ps === 'creature' || (ps !== 'human' && !!(frId && CREATURE_FR.has(frId)));
-  }
+  const bodyOf = (frId, chId) => (frId && chId ? BODY.get(frId + '/' + chId) : null) || 'human';
+  const isCreature = (frId, chId) => bodyOf(frId, chId) !== 'human';
 
   // ---------- challenge shots ----------
   const emptyShot = () => ({
@@ -77,17 +81,24 @@
     dramaticPose: null, dramaticImageUrl: null, dramaticSourceUrl: null,
     filmgrabFilm: null, filmgrabImageUrl: null, filmgrabPageUrl: null,
     pinterestLabel: null, pinterestImageUrl: null, pinterestPageUrl: null,
-    creatureImageUrl: null, creaturePageUrl: null,
+    horrorImageUrl: null, horrorPageUrl: null,
+    creatureImageUrl: null, creaturePageUrl: null, creatureBody: null,
   });
-  const hasShot = (x) => !!(x && (x.poseImageUrl || x.dramaticImageUrl || x.filmgrabImageUrl || x.pinterestImageUrl || x.creatureImageUrl));
+  const hasShot = (x) => !!(x && (x.poseImageUrl || x.dramaticImageUrl || x.filmgrabImageUrl || x.pinterestImageUrl || x.horrorImageUrl || x.creatureImageUrl));
   function rollShot(s, prev = null, frId = null, chId = null) {
     if (chOn(s, 'filmgrab')) {
       const t = pickDifferent(DATA.filmgrabs, prev?.filmgrabImageUrl ?? null, (x) => x.imageUrl);
       return { ...emptyShot(), filmgrabFilm: t.film, filmgrabImageUrl: t.imageUrl, filmgrabPageUrl: t.pageUrl };
     }
     if (isCreature(frId, chId)) {
-      const t = pickDifferent(DATA.creaturePoses, prev?.creatureImageUrl ?? null, (x) => x.imageUrl);
-      return { ...emptyShot(), creatureImageUrl: t.imageUrl, creaturePageUrl: t.sourceUrl };
+      const body = bodyOf(frId, chId);
+      const list = CREATURE_BOARDS[body]?.list?.length ? CREATURE_BOARDS[body].list : DATA.creaturePoses;
+      const t = pickDifferent(list, prev?.creatureImageUrl ?? null, (x) => x.imageUrl);
+      return { ...emptyShot(), creatureImageUrl: t.imageUrl, creaturePageUrl: t.sourceUrl, creatureBody: CREATURE_BOARDS[body] ? body : 'quad' };
+    }
+    if (chOn(s, 'horror')) {
+      const t = pickDifferent(DATA.horrorPoses, prev?.horrorImageUrl ?? null, (x) => x.imageUrl);
+      return { ...emptyShot(), horrorImageUrl: t.imageUrl, horrorPageUrl: t.sourceUrl };
     }
     if (chOn(s, 'pinterest')) {
       const t = pickDifferent(DATA.poseIdeas, prev?.pinterestImageUrl ?? null, (x) => x.imageUrl);
@@ -102,6 +113,12 @@
       return { ...emptyShot(), pose: t.label, poseImageUrl: t.imageUrl, poseSourceUrl: t.sourceUrl };
     }
     return emptyShot();
+  }
+
+  function rollOutfit(prevUrl) {
+    if (!DATA.outfits?.length) return { outfitImageUrl: null, outfitPageUrl: null };
+    const t = pickDifferent(DATA.outfits, prevUrl, (x) => x.imageUrl);
+    return { outfitImageUrl: t.imageUrl, outfitPageUrl: t.sourceUrl };
   }
 
   // extra characters next to a pose
@@ -190,6 +207,7 @@
       ...pickShotFields(r),
       extraCharacters: r.extraCharacters ?? [],
       palette: r.palette, timeLimit: r.timeLimit, medium: r.medium,
+      outfitImageUrl: r.outfitImageUrl ?? null, outfitPageUrl: r.outfitPageUrl ?? null,
       drawing, drawingName,
     };
   }
@@ -224,6 +242,12 @@
     saveSettings(next).catch(() => setStorageError('Could not save your toggles in this browser.'));
     syncSidebar(); renderWheel();
     if (!st.spinning && !st.roll) renderResult();
+
+    // Outfits: add one to the current spin when switched on, drop it when switched off (until it's marked drawn)
+    if (chOn(next, 'outfit') !== chOn(prev, 'outfit') && st.roll && !st.roll.drawnAt) {
+      st.roll = { ...st.roll, ...(chOn(next, 'outfit') ? rollOutfit(null) : { outfitImageUrl: null, outfitPageUrl: null }) };
+      renderOutfit(); renderResult();
+    }
 
     const turnedOn = EXCLUSIVE.some((id) => chOn(next, id) && !chOn(prev, id));
     const anyOn = EXCLUSIVE.some((id) => chOn(next, id));
@@ -260,7 +284,7 @@
     st.rotation += reduce ? delta : 2160 + delta;
     st.spinning = true;
     $('wheel-rotor').style.transform = `rotate(${st.rotation}deg)`;
-    renderSpinButton(); renderShot(); renderResult();
+    renderSpinButton(); renderShot(); renderOutfit(); renderResult();
     clearTimeout(st.timer);
     st.timer = setTimeout(() => {
       const s = st.settings;
@@ -271,6 +295,7 @@
         palette: chOn(s, 'palette') ? pick(DATA.palettes) : null,
         timeLimit: chOn(s, 'time') ? pick(DATA.timeLimits) : null,
         medium: chOn(s, 'medium') ? pick(DATA.mediums) : null,
+        ...(chOn(s, 'outfit') ? rollOutfit(null) : { outfitImageUrl: null, outfitPageUrl: null }),
         extraCharacters: [],
         ...rollShot(s, st.shot, sl.franchise.id, character.id),
       };
@@ -287,6 +312,12 @@
     const s = st.settings;
     const frId = st.roll?.franchise.id ?? null, chId = st.roll?.character.id ?? null;
     if ((isCreature(frId, chId) && !chOn(s, 'filmgrab')) || EXCLUSIVE.some((id) => chOn(s, id))) applyShot(rollShot(s, st.shot, frId, chId));
+  }
+  function rerollOutfit() {
+    if (st.spinning || st.busy || !st.roll) return;
+    st.roll = { ...st.roll, ...rollOutfit(st.roll.outfitImageUrl) };
+    saveRollIfDrawn();
+    renderOutfit();
   }
   function usedIds() { return [st.roll?.character.id, ...st.extras.map((e) => e.characterId)].filter(Boolean); }
   function addCompanion(pool) {
@@ -416,9 +447,9 @@
         switchHTML({ kind: 'category', id: c.id, label: c.label, strong: true }) + `</div>` +
         `<div class="group-list" data-list="${esc(c.id)}">` + c.franchises.map((f) => switchHTML({ kind: 'franchise', id: f.id, label: f.name })).join('') + `</div></section>`;
     }
-    h += `<section class="group span2"><h2>Challenges</h2><p class="muted xs">Rolled only when the switch is on. Pose, Dramatic pose, Filmgrab, and Pose ideas swap, so only one of them stays on. ` +
-      `A creature uses a creature pose instead of a human one, including a monster in a franchise that also has people. With a pose, dramatic pose, Pose ideas photo, or Filmgrab still up, ` +
-      `you can add more characters beside the one you rolled. That photo stays. Add character from franchise picks someone else from that same franchise.</p><div class="ch-grid">` +
+    h += `<section class="group span2"><h2>Challenges</h2><p class="muted xs">Rolled only when the switch is on. Pose, Dramatic pose, Filmgrab, Pose ideas, and Horror pose idea swap, so only one of them stays on. ` +
+      `A creature gets a pose from the board that fits its body: Bipedal creature poses, Creature pose ideas for four legs, or Fishy pose ideas for sea creatures. ` +
+      `With a pose up, you can add more characters beside the one you rolled. That photo stays. Add character from franchise picks someone else from that same franchise.</p><div class="ch-grid">` +
       DATA.challenges.map((c) => switchHTML({ id: c.id, label: c.label, hint: c.hint })).join('') + `</div></section></div></div>`;
     const side = $('sidebar');
     side.innerHTML = h;
@@ -546,7 +577,10 @@
     const s = st.settings, a = st.shot, el = $('shot');
     let kind = null, title = '', detail = '', img = '', src = '';
     if (a?.creatureImageUrl && !(chOn(s, 'filmgrab') && a.filmgrabImageUrl)) {
-      kind = 'creature'; title = 'Creature pose'; img = a.creatureImageUrl; src = a.creaturePageUrl || 'https://www.pinterest.com/Crunchbite101/creature-pose-ideas/';
+      const b = CREATURE_BOARDS[a.creatureBody] || CREATURE_BOARDS.quad;
+      kind = 'creature'; title = b.label; img = a.creatureImageUrl; src = a.creaturePageUrl || b.url;
+    } else if (chOn(s, 'horror') && a?.horrorImageUrl) {
+      kind = 'horror'; title = 'Horror pose idea'; img = a.horrorImageUrl; src = a.horrorPageUrl || 'https://au.pinterest.com/Crunchbite101/horror-pose-ideas/';
     } else if (chOn(s, 'pinterest') && a?.pinterestImageUrl) {
       kind = 'pinterest'; title = a.pinterestLabel || 'Pose ideas'; img = a.pinterestImageUrl; src = a.pinterestPageUrl || 'https://au.pinterest.com/Crunchbite101/human-pose-ideas/';
     } else if (chOn(s, 'filmgrab') && a?.filmgrabImageUrl) {
@@ -557,12 +591,12 @@
       kind = 'pose'; title = a.pose; detail = DATA.poses.find((x) => x.imageUrl === a.poseImageUrl)?.credit || 'Pose reference.'; img = a.poseImageUrl; src = a.poseSourceUrl || 'https://unsplash.com/';
     }
     if (!kind) { el.innerHTML = ''; return; }
-    const labels = { pose: 'Pose', dramatic: 'Dramatic pose', filmgrab: 'Filmgrab', pinterest: 'Pose ideas', creature: 'Creature pose' };
+    const labels = { pose: 'Pose', dramatic: 'Dramatic pose', filmgrab: 'Filmgrab', pinterest: 'Pose ideas', horror: 'Horror pose idea', creature: title };
     const dis = st.spinning || st.busy ? ' disabled' : '';
-    const photoOnly = kind === 'pinterest' || kind === 'creature';
+    const photoOnly = kind === 'pinterest' || kind === 'creature' || kind === 'horror';
     let h = `<section class="card" aria-label="${labels[kind]} reference">`;
     h += photoOnly
-      ? `<div class="shot-head end"><button type="button" class="btn" data-act="reroll-shot" aria-label="Reroll ${labels[kind]}"${dis}>Reroll</button></div>`
+      ? `<div class="shot-head"><p class="xs muted upper">${esc(labels[kind])}</p><button type="button" class="btn" data-act="reroll-shot" aria-label="Reroll ${esc(labels[kind])}"${dis}>Reroll</button></div>`
       : `<div class="shot-head"><div style="min-width:0"><p class="xs muted upper">${labels[kind]}</p><h2>${esc(title)}</h2></div><button type="button" class="btn" data-act="reroll-shot" aria-label="Reroll ${labels[kind]}"${dis}>Reroll</button></div>`;
     h += `<div class="frame mt3">${imgHTML(img, photoOnly ? labels[kind] : title, 'img-shot')}</div>`;
     h += photoOnly
@@ -576,6 +610,17 @@
     el.innerHTML = h + `</section>`;
   }
 
+  // ---------- rendering: outfit ----------
+  function renderOutfit() {
+    const r = st.roll, el = $('outfit');
+    if (!r || !r.outfitImageUrl || st.spinning) { el.innerHTML = ''; return; }
+    const dis = st.busy ? ' disabled' : '';
+    el.innerHTML = `<section class="card" aria-label="Outfit reference"><div class="shot-head"><p class="xs muted upper">Outfit</p>` +
+      `<button type="button" class="btn" data-act="reroll-outfit" aria-label="Reroll outfit"${dis}>Reroll</button></div>` +
+      `<div class="frame mt3">${imgHTML(r.outfitImageUrl, 'Outfit', 'img-shot')}</div>` +
+      `<p class="xs muted mt2">From the Pinterest board Outfits. <a href="${esc(r.outfitPageUrl || OUTFITS_URL)}" target="_blank" rel="noreferrer">Source</a></p></section>`;
+  }
+
   // ---------- rendering: result card ----------
   function renderResult() {
     const r = st.roll, el = $('result');
@@ -584,7 +629,7 @@
       el.innerHTML = `<section class="card empty"><h2 class="heading">Spin for a subject</h2>` +
         `<p class="small muted">The wheel picks a franchise. You get one character from it, with a reference image.</p>` +
         (on.length ? `<p class="small mt4" style="margin-top:1rem">This spin will also roll ${esc(on.map((c) => c.label.toLowerCase()).join(', '))}.</p>`
-          : `<p class="small muted" style="margin-top:1rem">Challenges are off. Switch them on if you want a pose, a dramatic pose, a Filmgrab still, a photo from Pose ideas, a palette, a timer, or a medium.</p>`) + `</section>`;
+          : `<p class="small muted" style="margin-top:1rem">Challenges are off. Switch them on if you want a pose, a dramatic pose, a Filmgrab still, a photo from Pose ideas, a horror pose, an outfit, a palette, a timer, or a medium.</p>`) + `</section>`;
       return;
     }
     const url = st.urls[r.id] || null;
@@ -623,9 +668,10 @@
 
   // ---------- rendering: past draws ----------
   function drawDetail(d) {
-    const parts = [d.pose, d.dramaticPose ? `Dramatic pose: ${d.dramaticPose}` : null, d.filmgrabFilm ? `Filmgrab: ${d.filmgrabFilm}` : null, d.timeLimit, d.medium].filter(Boolean).join(' · ');
+    const parts = [d.pose, d.dramaticPose ? `Dramatic pose: ${d.dramaticPose}` : null, d.filmgrabFilm ? `Filmgrab: ${d.filmgrabFilm}` : null,
+      d.horrorImageUrl ? 'Horror pose' : null, d.outfitImageUrl ? 'Outfit' : null, d.timeLimit, d.medium].filter(Boolean).join(' · ');
     if (parts) return `<p class="xs muted mt1 trunc">${esc(parts)}</p>`;
-    return d.creatureImageUrl ? '' : `<p class="xs muted mt1 trunc">No extra challenge</p>`;
+    return d.creatureImageUrl || d.pinterestImageUrl ? '' : `<p class="xs muted mt1 trunc">No extra challenge</p>`;
   }
   function renderPast() {
     const el = $('past');
@@ -640,7 +686,8 @@
           `<p class="name trunc">${esc(d.characterName)}</p>` +
           `<p class="xs muted trunc">${esc(d.franchiseName)} · <time datetime="${d.drawnAt}">${fmtDate(d.drawnAt)}</time> · ${fmtTime(d.drawnAt)}</p>` +
           (d.franchiseId === 'saved-drawing' ? '' : drawDetail(d)) +
-          (d.extraCharacters?.length ? `<div class="extras-row">${d.extraCharacters.map((e) => imgHTML(e.characterImageUrl, e.characterName, 'thumb-sm')).join('')}</div>` : '') +
+          (d.extraCharacters?.length || d.outfitImageUrl ? `<div class="extras-row">${(d.extraCharacters || []).map((e) => imgHTML(e.characterImageUrl, e.characterName, 'thumb-sm')).join('')}` +
+            (d.outfitImageUrl ? `<a href="${esc(d.outfitPageUrl || OUTFITS_URL)}" target="_blank" rel="noreferrer" title="Outfit">${imgHTML(d.outfitImageUrl, 'Outfit', 'thumb-sm')}</a>` : '') + `</div>` : '') +
           (d.palette ? `<span class="mini-sw">${d.palette.colors.map((c) => `<span style="background:${c}" title="${esc(d.palette.name)} ${c}" aria-label="${c}"></span>`).join('')}</span>` : '') +
           `<div class="row-links"><label>${url ? 'Replace drawing' : 'Upload drawing'}<input type="file" accept="image/*" class="sr-only" data-upload="${esc(d.id)}"></label>` +
           `<button type="button" data-remove="${esc(d.id)}">Remove</button></div></div></li>`;
@@ -649,7 +696,7 @@
     el.innerHTML = h;
   }
 
-  function renderAll() { syncSidebar(); renderWheel(); renderShot(); renderResult(); renderCompanions(); renderPast(); }
+  function renderAll() { syncSidebar(); renderWheel(); renderShot(); renderOutfit(); renderResult(); renderCompanions(); renderPast(); }
 
   // ---------- events ----------
   $('spin').addEventListener('click', spin);
@@ -657,6 +704,7 @@
     const t = e.target.closest('[data-act],[data-add],[data-reroll-extra],[data-remove]');
     if (!t || t.disabled) return;
     if (t.dataset.act === 'reroll-shot') rerollShot();
+    else if (t.dataset.act === 'reroll-outfit') rerollOutfit();
     else if (t.dataset.act === 'drew') markDrawn();
     else if (t.dataset.act === 'backup') exportBackup();
     else if (t.dataset.add) addCompanion(t.dataset.add);

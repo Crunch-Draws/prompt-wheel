@@ -12,6 +12,8 @@ Files
 
 Adding a franchise or character: open data.js in a text editor (Notepad works), find the category,
 and copy an existing { id, name, characters: [...] } block. Give it a new id.
+Each character has a body: "human", "biped", "quad" or "sea". It decides which pose board they get
+(Human pose ideas, Bipedal creature poses, Creature pose ideas or Fishy pose ideas). Change it if one is wrong.
 
 Your past draws and toggles are saved inside the browser you use. Use "Back up" in Past draws to save
 them to a file, and "Restore" to load them back (for example in another browser).
