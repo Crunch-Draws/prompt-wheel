@@ -82,9 +82,10 @@
     filmgrabFilm: null, filmgrabImageUrl: null, filmgrabPageUrl: null,
     pinterestLabel: null, pinterestImageUrl: null, pinterestPageUrl: null,
     horrorImageUrl: null, horrorPageUrl: null,
+    memeImageUrl: null, memePageUrl: null,
     creatureImageUrl: null, creaturePageUrl: null, creatureBody: null,
   });
-  const hasShot = (x) => !!(x && (x.poseImageUrl || x.dramaticImageUrl || x.filmgrabImageUrl || x.pinterestImageUrl || x.horrorImageUrl || x.creatureImageUrl));
+  const hasShot = (x) => !!(x && (x.poseImageUrl || x.dramaticImageUrl || x.filmgrabImageUrl || x.pinterestImageUrl || x.horrorImageUrl || x.memeImageUrl || x.creatureImageUrl));
   function rollShot(s, prev = null, frId = null, chId = null) {
     if (chOn(s, 'filmgrab')) {
       const t = pickDifferent(DATA.filmgrabs, prev?.filmgrabImageUrl ?? null, (x) => x.imageUrl);
@@ -99,6 +100,10 @@
     if (chOn(s, 'horror')) {
       const t = pickDifferent(DATA.horrorPoses, prev?.horrorImageUrl ?? null, (x) => x.imageUrl);
       return { ...emptyShot(), horrorImageUrl: t.imageUrl, horrorPageUrl: t.sourceUrl };
+    }
+    if (chOn(s, 'meme') && DATA.memePoses?.length) {
+      const t = pickDifferent(DATA.memePoses, prev?.memeImageUrl ?? null, (x) => x.imageUrl);
+      return { ...emptyShot(), memeImageUrl: t.imageUrl, memePageUrl: t.sourceUrl };
     }
     if (chOn(s, 'pinterest')) {
       const t = pickDifferent(DATA.poseIdeas, prev?.pinterestImageUrl ?? null, (x) => x.imageUrl);
@@ -447,7 +452,7 @@
         switchHTML({ kind: 'category', id: c.id, label: c.label, strong: true }) + `</div>` +
         `<div class="group-list" data-list="${esc(c.id)}">` + c.franchises.map((f) => switchHTML({ kind: 'franchise', id: f.id, label: f.name })).join('') + `</div></section>`;
     }
-    h += `<section class="group span2"><h2>Challenges</h2><p class="muted xs">Rolled only when the switch is on. Pose, Dramatic pose, Filmgrab, Pose ideas, and Horror pose idea swap, so only one of them stays on. ` +
+    h += `<section class="group span2"><h2>Challenges</h2><p class="muted xs">Rolled only when the switch is on. Pose, Dramatic pose, Filmgrab, Pose ideas, Horror pose idea, and Meme poses swap, so only one of them stays on. ` +
       `A creature gets a pose from the board that fits its body: Bipedal creature poses, Creature pose ideas for four legs, or Fishy pose ideas for sea creatures. ` +
       `With a pose up, you can add more characters beside the one you rolled. That photo stays. Add character from franchise picks someone else from that same franchise.</p><div class="ch-grid">` +
       DATA.challenges.map((c) => switchHTML({ id: c.id, label: c.label, hint: c.hint })).join('') + `</div></section></div></div>`;
@@ -581,6 +586,8 @@
       kind = 'creature'; title = b.label; img = a.creatureImageUrl; src = a.creaturePageUrl || b.url;
     } else if (chOn(s, 'horror') && a?.horrorImageUrl) {
       kind = 'horror'; title = 'Horror pose idea'; img = a.horrorImageUrl; src = a.horrorPageUrl || 'https://au.pinterest.com/Crunchbite101/horror-pose-ideas/';
+    } else if (chOn(s, 'meme') && a?.memeImageUrl) {
+      kind = 'meme'; title = 'Meme pose'; img = a.memeImageUrl; src = a.memePageUrl || 'https://au.pinterest.com/Crunchbite101/memey-poses/';
     } else if (chOn(s, 'pinterest') && a?.pinterestImageUrl) {
       kind = 'pinterest'; title = a.pinterestLabel || 'Pose ideas'; img = a.pinterestImageUrl; src = a.pinterestPageUrl || 'https://au.pinterest.com/Crunchbite101/human-pose-ideas/';
     } else if (chOn(s, 'filmgrab') && a?.filmgrabImageUrl) {
@@ -591,9 +598,9 @@
       kind = 'pose'; title = a.pose; detail = DATA.poses.find((x) => x.imageUrl === a.poseImageUrl)?.credit || 'Pose reference.'; img = a.poseImageUrl; src = a.poseSourceUrl || 'https://unsplash.com/';
     }
     if (!kind) { el.innerHTML = ''; return; }
-    const labels = { pose: 'Pose', dramatic: 'Dramatic pose', filmgrab: 'Filmgrab', pinterest: 'Pose ideas', horror: 'Horror pose idea', creature: title };
+    const labels = { pose: 'Pose', dramatic: 'Dramatic pose', filmgrab: 'Filmgrab', pinterest: 'Pose ideas', horror: 'Horror pose idea', meme: 'Meme pose', creature: title };
     const dis = st.spinning || st.busy ? ' disabled' : '';
-    const photoOnly = kind === 'pinterest' || kind === 'creature' || kind === 'horror';
+    const photoOnly = kind === 'pinterest' || kind === 'creature' || kind === 'horror' || kind === 'meme';
     let h = `<section class="card" aria-label="${labels[kind]} reference">`;
     h += photoOnly
       ? `<div class="shot-head"><p class="xs muted upper">${esc(labels[kind])}</p><button type="button" class="btn" data-act="reroll-shot" aria-label="Reroll ${esc(labels[kind])}"${dis}>Reroll</button></div>`
@@ -629,7 +636,7 @@
       el.innerHTML = `<section class="card empty"><h2 class="heading">Spin for a subject</h2>` +
         `<p class="small muted">The wheel picks a franchise. You get one character from it, with a reference image.</p>` +
         (on.length ? `<p class="small mt4" style="margin-top:1rem">This spin will also roll ${esc(on.map((c) => c.label.toLowerCase()).join(', '))}.</p>`
-          : `<p class="small muted" style="margin-top:1rem">Challenges are off. Switch them on if you want a pose, a dramatic pose, a Filmgrab still, a photo from Pose ideas, a horror pose, an outfit, a palette, a timer, or a medium.</p>`) + `</section>`;
+          : `<p class="small muted" style="margin-top:1rem">Challenges are off. Switch them on if you want a pose, a dramatic pose, a Filmgrab still, a photo from Pose ideas, a horror pose, a meme pose, an outfit, a palette, a timer, or a medium.</p>`) + `</section>`;
       return;
     }
     const url = st.urls[r.id] || null;
@@ -669,7 +676,7 @@
   // ---------- rendering: past draws ----------
   function drawDetail(d) {
     const parts = [d.pose, d.dramaticPose ? `Dramatic pose: ${d.dramaticPose}` : null, d.filmgrabFilm ? `Filmgrab: ${d.filmgrabFilm}` : null,
-      d.horrorImageUrl ? 'Horror pose' : null, d.outfitImageUrl ? 'Outfit' : null, d.timeLimit, d.medium].filter(Boolean).join(' · ');
+      d.horrorImageUrl ? 'Horror pose' : null, d.memeImageUrl ? 'Meme pose' : null, d.outfitImageUrl ? 'Outfit' : null, d.timeLimit, d.medium].filter(Boolean).join(' · ');
     if (parts) return `<p class="xs muted mt1 trunc">${esc(parts)}</p>`;
     return d.creatureImageUrl || d.pinterestImageUrl ? '' : `<p class="xs muted mt1 trunc">No extra challenge</p>`;
   }
